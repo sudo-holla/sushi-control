@@ -121,8 +121,7 @@ struct ModelSettingsPanel:View {
         let panel = NSOpenPanel(); panel.canChooseFiles = true; panel.canChooseDirectories = true; panel.allowsMultipleSelection = false; panel.prompt = "Choose Model"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let directory = (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true
-            guard directory ? FileManager.default.fileExists(atPath:url.appendingPathComponent("config.json").path) : url.pathExtension.lowercased() == "gguf" else { throw ServerFailure(message:"Choose a model folder containing config.json, or a GGUF file.") }
+            try LocalModelFile.validateSettingsSelection(url)
             let next = try ModelSettingsDocument(url:settingsURL)
             let values = try next.overrides(for:url.path)
             path = url.path; overrides = values; document = next; error = ""; notice = ""; backup = nil; presetID = nil; presetName = ""

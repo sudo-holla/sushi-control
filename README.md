@@ -128,6 +128,10 @@ For an optional functional check of a compatible desktop controller, compile `Cl
 
 ## Local model files
 
+For a Mistral 5 STQ pack such as Nano, select the unpacked folder in **Models → Manage Files** or **Model Settings**. Keep the hidden `.mistral5-stq` marker, `params.json`, `consolidated.safetensors.index.json` and all indexed weight shards together. If the marker is missing after copying the folder, copy the entire folder again, including hidden files.
+
+Sushi Control checks the metadata and the presence of each indexed shard. It does not verify weight checksums or load the model during selection. Use a Sushi build that supports the pack for inference.
+
 Models → Manage Files can inspect an explicitly selected model folder or GGUF file and reveal it in Finder. It uses a two-second counting budget, marking partial results and excluding symbolic-link targets. Slow filesystem metadata operations can take longer; inspection does not lock the dialog open. These logical file bytes are not an estimate of space freed from shared caches. Individual model folders need config.json and model weights; GGUF files need the expected header. Library/system roots and selected symbolic links are refused.
 
 Move to Trash requires the configured server to be offline, its launcher state to be known and unregistered, and app tools to be idle. The app refreshes these checks before moving or restoring files. Stop other applications that use the same files, too. A confirmation names the action; the app never permanently deletes models or empties Trash. Restore Model moves the last item back only when its original path is free and the trashed item still matches. File identity is rechecked to refuse replaced paths. The server may need a model rescan afterward.

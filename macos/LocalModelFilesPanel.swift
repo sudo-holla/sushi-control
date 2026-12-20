@@ -29,7 +29,7 @@ struct LocalModelFilesPanel:View {
                     }.padding(8)
                 }
             } else {
-                Text("Choose an individual model folder containing config.json and weights, or a GGUF file. The folder’s contents move together.").foregroundStyle(.secondary)
+                Text("Choose a model folder with config.json and weights, a Mistral 5 STQ pack, or a GGUF file. The folder’s contents move together.").foregroundStyle(.secondary)
             }
             if !store.canTrashLocalModels { Text("Stop the connected server and any running tools before moving model files. Other apps using the same files must also be stopped.").font(.caption).foregroundStyle(.secondary) }
             if let receipt {

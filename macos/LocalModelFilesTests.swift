@@ -10,6 +10,29 @@ import Foundation
         try Data(repeating:1,count:32).write(to:model.appendingPathComponent("model.safetensors"))
         let selected = try LocalModelFile.inspect(model)
         precondition(selected.architecture == "fixture" && selected.fileCount == 2 && selected.bytes >= 32)
+        try LocalModelFile.validateSettingsSelection(model)
+        let pack = root.appendingPathComponent("pack")
+        try FileManager.default.createDirectory(at:pack,withIntermediateDirectories:true)
+        func rejectPack() {
+            do { _ = try LocalModelFile.inspect(pack); fatalError("Accepted incomplete pack") } catch {}
+            do { try LocalModelFile.validateSettingsSelection(pack); fatalError("Selected incomplete pack") } catch {}
+        }
+        let shard = pack.appendingPathComponent("consolidated-00001.safetensors")
+        let index = pack.appendingPathComponent("consolidated.safetensors.index.json")
+        try Data(#"{"n_layers":72}"#.utf8).write(to:pack.appendingPathComponent("params.json"))
+        try Data(#"{"weight_map":{"a":"consolidated-00001.safetensors"}}"#.utf8).write(to:index)
+        try Data([1]).write(to:shard)
+        rejectPack()
+        try Data("mistral5-pair1-v2-fixture".utf8).write(to:pack.appendingPathComponent(".mistral5-stq"))
+        try LocalModelFile.validateSettingsSelection(pack)
+        let nano = try LocalModelFile.inspect(pack)
+        precondition(nano.architecture == "Mistral 5 STQ" && nano.fileCount == 4)
+        try Data(#"{"weight_map":{"a":"consolidated-00001.safetensors","b":"consolidated-00002.safetensors"}}"#.utf8).write(to:index)
+        rejectPack()
+        try FileManager.default.createSymbolicLink(at:pack.appendingPathComponent("consolidated-00002.safetensors"),withDestinationURL:shard)
+        rejectPack()
+        try Data(#"{"weight_map":{"a":"consolidated-../outside.safetensors"}}"#.utf8).write(to:index)
+        rejectPack()
         let alias = root.appendingPathComponent("alias")
         try FileManager.default.createSymbolicLink(at:alias,withDestinationURL:model)
         do { _ = try LocalModelFile.inspect(alias); fatalError("Accepted a model alias") } catch {}
