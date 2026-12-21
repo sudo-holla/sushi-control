@@ -160,6 +160,7 @@ struct MenuPanel:View {
                     ForEach(store.menuSecondaryMetrics,id:\.self) { name in metric(name,store.menuValue(name)) }
                 }
             }
+            ReleaseNotice()
             if store.menuShowGraph { MenuPerformancePanel(store:store) }
         }
     }
@@ -528,7 +529,7 @@ struct ControlCenter:View {
                         Button("Open Guide") { store.setupPresented = true; store.page = .status }
                     }
                     Divider()
-                    PreferenceRow("Sushi Control 0.1",detail:"About this app and its licenses.",icon:"info.circle") {
+                    PreferenceRow("Sushi Control \(ReleaseChecker.version)",detail:"About this app and its licenses.",icon:"info.circle") {
                         Button("About…") { AppDelegate.instance?.showAbout() }
                     }
                 }
@@ -556,6 +557,7 @@ struct ControlCenter:View {
     override init() { super.init(); Self.instance = self; popover.delegate = self }
     func applicationDidFinishLaunching(_ notification:Notification) {
         ServerStore.shared.applyAppearance()
+        ReleaseChecker.shared.schedule()
         configureMenus()
         let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
         item.button?.image = sushiImage(size:18)
@@ -731,6 +733,17 @@ struct DesktopControllerPanel:View {
                 if let state = store.controllerState {
                     LabeledContent("Controller",value:state.state.capitalized)
                     LabeledContent("Active requests",value:String(state.activeRequests))
+                    if let tuning = state.tuning, state.models[state.currentModel] != nil {
+                        Text(state.currentModel).font(.headline).lineLimit(2)
+                        Text("Context \(tuning.context) · Memory \(tuning.memory_gb) GB · RAM cache \(tuning.cache_ram_gb) GB · SSD cache \(tuning.cache_disk_gb) GB")
+                            .font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            let saved = store.savedTuning(state.currentModel)
+                            Button(saved == nil ? "Remember for This Model" : "Update Saved Profile") { store.rememberTuning(true) }.disabled(saved == tuning)
+                            if saved != nil { Button("Forget Profile") { store.rememberTuning(false) } }
+                        }.disabled(store.busy)
+                        Text("Restore these four limits when switching back to this model through Sushi Control. Requires controller support for settings.").font(.caption).foregroundStyle(.secondary)
+                    }
                     HStack {
                         Button(state.paused ? "Resume Requests" : "Pause New Requests") { store.controllerAction(state.paused ? "resume" : "pause") }.disabled(!store.canControllerAction(state.paused ? "resume" : "pause"))
                         Button("Load Model") { store.controllerAction("load") }.disabled(!store.canControllerAction("load"))

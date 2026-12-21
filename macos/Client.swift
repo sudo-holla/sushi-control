@@ -18,6 +18,7 @@ struct Connection {
             throw ServerFailure(message:"Enter a local HTTP server root, for example http://127.0.0.1:12345.")
         }
         var request = URLRequest(url:url.appendingPathComponent(path))
+        request.setValue("Sushi Control",forHTTPHeaderField:"X-Sushi-Client")
         request.timeoutInterval = body == nil ? 5 : 180
         if !apiKey.isEmpty { request.setValue("Bearer \(apiKey)", forHTTPHeaderField:"Authorization") }
         if let body {
@@ -456,7 +457,19 @@ struct AgentLaunchCommand {
     private static func quote(_ word:String) -> String { "'" + word.replacingOccurrences(of:"'",with:"'\\''") + "'" }
 }
 
+struct ControllerTuning:Codable,Equatable {
+    let context:Int
+    let memory_gb:Int
+    let cache_ram_gb:Int
+    let cache_disk_gb:Int
+    var valid:Bool {
+        (4096...1048576).contains(context) && (1...2048).contains(memory_gb) &&
+        (0...1024).contains(cache_ram_gb) && (0...16384).contains(cache_disk_gb)
+    }
+    var values:[String:Int] { ["context":context,"memory_gb":memory_gb,"cache_ram_gb":cache_ram_gb,"cache_disk_gb":cache_disk_gb] }
+}
 struct DesktopControllerState {
+    let tuning:ControllerTuning?
     let paused:Bool
     let state:String
     let activeRequests:Int
@@ -470,6 +483,11 @@ struct DesktopControllerState {
               let active = controller["active_requests"] as? Int, active >= 0 else {
             throw ServerFailure(message:"This server does not advertise the supported desktop controller API.")
         }
+        if let settings = desktop["settings"] as? [String:Any],
+           let data = try? JSONSerialization.data(withJSONObject:settings),
+           let parsed = try? JSONDecoder().decode(ControllerTuning.self,from:data), parsed.valid {
+            tuning = parsed
+        } else { tuning = nil }
         self.paused = paused; self.state = state; activeRequests = active
         currentModel = object["model"] as? String ?? ""
         var catalog:[String:String] = [:]
@@ -500,9 +518,13 @@ struct ModelActionPlan {
     struct Request { let path:String; let body:[String:Any] }
     let requests:[Request]
     let usesController:Bool
-    static func make(_ action:String,model:String?,controller:DesktopControllerState?) throws -> ModelActionPlan {
+    static func make(_ action:String,model:String?,controller:DesktopControllerState?,tuning:ControllerTuning? = nil) throws -> ModelActionPlan {
         if let controller {
-            return ModelActionPlan(requests:try controller.modelActions(action,model:model).map { Request(path:"control/action",body:$0) },usesController:true)
+            var steps = try controller.modelActions(action,model:model)
+            if let tuning, tuning.valid, steps.first?["action"] as? String == "select" {
+                steps.insert(["action":"settings","settings":tuning.values],at:1)
+            }
+            return ModelActionPlan(requests:steps.map { Request(path:"control/action",body:$0) },usesController:true)
         }
         guard ["load-model","unload-model","models/rescan"].contains(action) else { throw ServerFailure(message:"Unknown model action.") }
         var body:[String:Any] = [:]
@@ -518,7 +540,7 @@ struct ModelActionPlan {
                 if request.body["action"] as? String == "select" { selected = true }
             }
         } catch {
-            if selected { throw ServerFailure(message:"The controller selected the model, but loading failed. It remains selected; retry Load when ready. \(error.localizedDescription)") }
+            if selected { throw ServerFailure(message:"Setup did not finish. The model remains selected. Check its settings before retrying Load. \(error.localizedDescription)") }
             throw error
         }
     }

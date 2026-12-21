@@ -166,3 +166,20 @@ struct ModelPresetLibrary {
     }
     func encoded() throws -> Data { try JSONEncoder().encode(Archive(version:1,presets:presets)) }
 }
+
+// Keep the name separate from Sushi's file. Never reapply stale values over external edits.
+struct ModelBindings {
+    static let key = "modelPresetBindings"
+    static func match(path:String, values:ModelOverrides, library:ModelPresetLibrary?, defaults:UserDefaults = .standard) -> ModelPreset? {
+        guard let id = (defaults.dictionary(forKey:key) as? [String:String])?[path],
+              let preset = library?.presets.first(where:{$0.id.uuidString == id}),
+              let current = try? values.values(), let saved = try? preset.values.values(),
+              NSDictionary(dictionary:current).isEqual(to:saved) else { return nil }
+        return preset
+    }
+    static func assign(_ id:UUID?,path:String,defaults:UserDefaults = .standard) {
+        var bindings = defaults.dictionary(forKey:key) as? [String:String] ?? [:]
+        bindings[path] = id?.uuidString
+        defaults.set(bindings,forKey:key)
+    }
+}

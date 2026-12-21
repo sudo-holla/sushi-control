@@ -152,10 +152,31 @@ struct PerformancePanel:View {
 struct ActivityPanel:View {
     @ObservedObject var store:ServerStore
     @State private var mode = "Running"
+    @AppStorage("contextReserveTokens") private var reserve = 32768
     var sessions:[[String:Any]] { store.metrics["sessions"] as? [[String:Any]] ?? [] }
     var filtered:[[String:Any]] { sessions.filter { mode == "All" || (mode == "Cached" ? $0["phase"] as? String == "cached" : $0["phase"] as? String != "cached") } }
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
+            if store.controllerState != nil && !store.controllerClients.isEmpty {
+                SushiCard("Local clients") {
+                    VStack(alignment:.leading,spacing:6) {
+                        ForEach(Array(store.controllerClients.enumerated()),id:\.offset) { _,item in
+                            HStack {
+                                Text(item.client).fontWeight(.medium)
+                                Spacer()
+                                Text(item.active ? "In progress" : "Finished").foregroundStyle(item.active ? Color.sushiAccent : Color.secondary)
+                                Text(String(format:"%.1f s",item.seconds)).monospacedDigit()
+                            }
+                        }
+                        Text("Recent requests reported by the controller. Client labels are hints, not authenticated identities.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            HStack {
+                Text("Compaction reserve")
+                TextField("Tokens",value:$reserve,format:.number).frame(width:100)
+                Text("tokens · estimate only").foregroundStyle(.secondary)
+            }.help("Set this to the output reserve of your client. Changing this estimate does not change its settings.")
             HStack { Picker("Show",selection:$mode) { Text("Running").tag("Running"); Text("Cached").tag("Cached"); Text("All").tag("All") }.pickerStyle(.segmented).frame(width:300); Spacer(); Text("\(filtered.count) sessions").font(.caption).foregroundStyle(.secondary) }
             if !store.online || store.metrics.isEmpty {
                 ContentUnavailableView("Activity unavailable",systemImage:"waveform.path",description:Text(store.metricsTemporarilyUnavailable ? "Live metrics are temporarily unavailable." : "Connect to a Sushi server with metrics enabled."))
@@ -167,7 +188,17 @@ struct ActivityPanel:View {
                     VStack(alignment:.leading,spacing:12) {
                         HStack { Text(session["model"] as? String ?? "Model").font(.headline).lineLimit(2); Spacer(); Text((session["phase"] as? String ?? "Unknown").capitalized).font(.caption.weight(.medium)).padding(.horizontal,8).padding(.vertical,4).background(Color.sushiAccent.opacity(0.1),in:Capsule()) }
                         let context = session["context_tokens"] as? Double ?? 0
-                        let limit = session["context_length"] as? Double ?? 0
+                        let reported = session["context_length"] as? Double ?? 0
+                        let ceiling = store.models.first { $0.id == session["model"] as? String }?.contextTokens
+                        let limit = reported > 0 ? reported : Double(ceiling ?? 0)
+                        if let id = session["request_id"] as? Int, id > 0 {
+                            let source = EngineInsights.client(session["client"]) ?? "Unknown"
+                            Text("Request #\(id) · \(source)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        if session["context_tokens"] != nil, let room = EngineInsights.headroom(used:context,limit:limit,reserve:reserve) {
+                            Text("\(number(room.remaining)) tokens remaining · \(number(room.untilCompaction)) before estimated compaction")
+                                .font(.callout).foregroundStyle(room.untilCompaction == 0 ? Color.orange : Color.secondary)
+                        }
                         if limit > 0 { ProgressView(value:min(context,limit),total:limit).tint(context/limit > 0.9 ? .orange : .sushiAccent) }
                         HStack(spacing:20) {
                             stat("Context",number(context))
@@ -343,5 +374,113 @@ struct MenuPerformancePanel:View {
             Text(sampleMessage).font(.caption2).foregroundStyle(.secondary)
             if !output.isEmpty || !prefill.isEmpty { Text("Each line uses its own scale.").font(.caption2).foregroundStyle(.secondary) }
         }.padding(12).background(.quaternary.opacity(0.3),in:RoundedRectangle(cornerRadius:10))
+    }
+}
+
+struct EnginePanel:View {
+    @ObservedObject var store:ServerStore
+    private func count(_ n:Double?) -> String { n?.formatted(.number.precision(.fractionLength(0))) ?? "—" }
+    private func memory(_ n:Double?) -> String { n.map { String(format:"%.1f MiB",$0/1048576) } ?? "—" }
+    var body:some View {
+        let insights = EngineInsights(store.metrics)
+        let cache = PrefixCacheStatus(store.props)
+        if !insights.mtp.isEmpty || !insights.tiers.isEmpty {
+            SushiCard("Generation and cache · server totals") {
+                VStack(alignment:.leading,spacing:12) {
+                    if !insights.mtp.isEmpty {
+                        HStack {
+                            StatValue(title:"MTP acceptance",value:insights.acceptance.map { String(format:"%.1f%%",$0*100) } ?? "—")
+                            StatValue(title:"Accepted",value:count(insights.accepted))
+                            StatValue(title:"Drafted",value:count(insights.drafted))
+                            StatValue(title:"Accepted / round",value:insights.perRound.map { String(format:"%.2f",$0) } ?? "—")
+                        }
+                    }
+                    if !insights.tiers.isEmpty {
+                        Divider()
+                        Grid(alignment:.leading,horizontalSpacing:26,verticalSpacing:6) {
+                            GridRow { Text("Tier"); Text("Used"); Text("Hits"); Text("Evictions"); Text("Evicted") }.foregroundStyle(.secondary)
+                            ForEach(["hot","ssd"],id:\.self) { key in
+                                GridRow {
+                                    Text(key == "hot" ? "RAM" : "SSD").fontWeight(.medium)
+                                    Text(memory(key == "hot" ? EngineInsights.number(insights.tiers["hot_bytes"]) : cache.diskUsed))
+                                    Text(count(insights.tier("hits",key)))
+                                    Text(count(insights.tier("evictions",key)))
+                                    Text(memory(insights.tier("evicted_bytes",key)))
+                                }
+                            }
+                        }.monospacedDigit()
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }
+    }
+}
+
+struct LoadSample:TimelineSample {
+    let time:Date
+    let system:SystemSnapshot
+    let rate:Double?
+    let startsNewSegment = false
+}
+
+struct LoadHistoryPanel:View {
+    @ObservedObject var store:ServerStore
+    @State private var selected:Date?
+    private func value(_ n:Double?,_ suffix:String) -> String { n.map { String(format:"%.1f",$0)+suffix } ?? "—" }
+    private func gib(_ n:Double?) -> String { value(n.map { $0/1073741824 }," GiB") }
+    private var nearest:LoadSample? {
+        guard let selected else { return store.recentLoad.last }
+        return store.recentLoad.min { abs($0.time.timeIntervalSince(selected)) < abs($1.time.timeIntervalSince(selected)) }
+    }
+    var body:some View {
+        let system = store.system
+        SushiCard("Memory and thermals") {
+            VStack(alignment:.leading,spacing:12) {
+                HStack {
+                    StatValue(title:"Pressure",value:system.pressure ?? "—")
+                        .foregroundStyle(system.pressure == "Critical" ? Color.red : system.pressure == "Warning" ? Color.orange : Color.primary)
+                    StatValue(title:"Swap used",value:gib(system.swapUsed))
+                    StatValue(title:"Estimated headroom",value:gib(system.availableEstimate),note:"Free + inactive memory")
+                }
+                if let sample = nearest {
+                    Divider()
+                    HStack {
+                        Text("Last 15 minutes").font(.headline)
+                        Spacer()
+                        if selected != nil { Button("Live") { selected = nil } }
+                        Text(sample.time,style:.time).monospacedDigit()
+                    }
+                    Text("GPU "+value(sample.system.gpuTempC," °C")+"   CPU "+value(sample.system.cpuTempC," °C"))
+                    Text("Output "+value(sample.rate," tok/s")+"   Pressure "+(sample.system.pressure ?? "—")+"   Swap "+gib(sample.system.swapUsed))
+                        .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                    plot
+                    Text("Select a point to inspect all readings together. Orange and red bands mark warning and critical pressure.").font(.caption).foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }
+    }
+    private var plot:some View {
+        let samples = store.recentLoad
+        let end = samples.last?.time ?? Date()
+        let gap = store.refreshInterval * 2.5
+        let gpu = TimelineValue.points(samples,value:{$0.system.gpuTempC},maximumGap:gap)
+        let cpu = TimelineValue.points(samples,value:{$0.system.cpuTempC},maximumGap:gap)
+        return Chart {
+            ForEach(samples,id:\.time) { item in
+                if item.system.pressure == "Warning" || item.system.pressure == "Critical" {
+                    RectangleMark(xStart:.value("Start",item.time.addingTimeInterval(-store.refreshInterval)),xEnd:.value("End",item.time))
+                        .foregroundStyle((item.system.pressure == "Critical" ? Color.red : Color.orange).opacity(0.2))
+                }
+            }
+            ForEach(gpu) { p in
+                LineMark(x:.value("Time",p.time),y:.value("°C",p.value),series:.value("Sensor","gpu-\(p.segment)")).foregroundStyle(Color.sushiAccent)
+            }
+            ForEach(cpu) { p in
+                LineMark(x:.value("Time",p.time),y:.value("°C",p.value),series:.value("Sensor","cpu-\(p.segment)")).foregroundStyle(Color.indigo).lineStyle(StrokeStyle(dash:[4,3]))
+            }
+            if let selected { RuleMark(x:.value("Time",selected)).foregroundStyle(.secondary) }
+        }.chartXScale(domain:end.addingTimeInterval(-900)...end)
+            .chartXSelection(value:$selected).frame(height:105)
+            .accessibilityLabel("Die temperatures in degrees Celsius. GPU solid, CPU dashed.")
     }
 }

@@ -17,6 +17,12 @@ import Foundation
         for pair in [("load-model","missing"),("unload-model","other")] {
             do { _ = try controller.modelActions(pair.0,model:pair.1); fatalError("Accepted unknown controller model") } catch {}
         }
+        let tuning = ControllerTuning(context:131072,memory_gb:48,cache_ram_gb:1,cache_disk_gb:20)
+        let switched = try ModelActionPlan.make("load-model",model:"other",controller:controller,tuning:tuning)
+        precondition(switched.requests.compactMap { $0.body["action"] as? String } == ["select","settings","load"])
+        precondition(switched.requests[1].body["settings"] as? [String:Int] == tuning.values)
+        let same = try ModelActionPlan.make("load-model",model:"current",controller:controller,tuning:tuning)
+        precondition(same.requests.count == 1)
         let stockPlan = try ModelActionPlan.make("load-model",model:"stock",controller:nil)
         precondition(stockPlan.requests.first?.path == "v1/load-model")
         precondition(stockPlan.requests.first?.body["default"] as? Bool == true)

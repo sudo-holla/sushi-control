@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-21
 
 ### Added
+
+- Memory pressure, swap, estimated headroom and 15 minutes of correlated CPU/GPU temperatures and output speed.
+- RAM and SSD cache counters, MTP acceptance and accepted tokens per round.
+- Remaining context, adjustable compaction estimates and request labels when reported.
+- Per-model preset snapshots and optional controller profiles restored on model switches.
+- Manual and opt-in daily GitHub release checks, with build numbers in About.
 
 - Manage Files and Model Settings recognize Mistral 5 STQ folders such as Nano without requiring `config.json`. Both check the pack marker, parameters and indexed weight files before accepting a folder.
 - Serving statistics can be reset from the dashboard. `Reset stats` starts an app-local window covering totals, request outcomes, cache efficiency, completed-request speeds, mean time to first token and the two trend charts; the snapshot survives app restarts and `Show server totals` returns to the lifetime view. Standard Sushi exposes no statistics-reset endpoint, so the reset is local to the app: when the server restarts and counters move backwards, the stale window is retired and lifetime totals are shown again.

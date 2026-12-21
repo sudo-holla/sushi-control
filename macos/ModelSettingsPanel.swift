@@ -5,6 +5,7 @@ struct ModelSettingsPanel:View {
     @Environment(\.dismiss) private var dismiss
     @State private var document:ModelSettingsDocument?
     @State private var path = ""
+    @State private var savedName = ""
     @State private var overrides = ModelOverrides()
     @State private var error = ""
     @State private var notice = ""
@@ -57,6 +58,7 @@ struct ModelSettingsPanel:View {
                 }
             }
             if !notice.isEmpty { Label(notice,systemImage:"checkmark.circle").font(.callout).foregroundStyle(.secondary) }
+            if !savedName.isEmpty { Text("Model default · "+savedName).font(.caption).foregroundStyle(.secondary) }
             if let backup { Button("Reveal Backup",systemImage:"folder") { NSWorkspace.shared.activateFileViewerSelecting([backup]) } }
             Text(settingsURL.path).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
         }.padding(24).frame(width:650,height:document == nil ? 300 : 620).onAppear { loadPresets() }
@@ -74,6 +76,11 @@ struct ModelSettingsPanel:View {
                             notice = "Preset applied to the editor. Review the values, then Save Settings to apply them to this model."
                         }
                     }
+                    Button("Set as Model Default") {
+                        guard let preset = presets?.presets.first(where:{$0.id == presetID}) else { return }
+                        overrides = preset.values
+                        save(binding:preset)
+                    }.disabled(presetID == nil || document == nil)
                     Button("Remove") { removePreset() }.disabled(presetID == nil || presets == nil)
                 }
                 HStack {
@@ -81,7 +88,7 @@ struct ModelSettingsPanel:View {
                     Button("Save Preset") { savePreset() }.disabled(presets == nil || presetName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     if presetUndo != nil { Button("Undo") { undoPreset() } }
                 }
-                Text("Presets save the settings shown above. Saving the same name updates it. Applying a preset only edits this form; model loading and server launch flags remain separate.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text("Set as Model Default saves a snapshot for the selected path. Sushi restores it on load unless launch flags override it. Editing a preset later does not change saved defaults.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 if !presetError.isEmpty { Text(presetError).font(.caption).foregroundStyle(.orange); Button("Reload Presets") { loadPresets() } }
             }
         }
@@ -124,13 +131,19 @@ struct ModelSettingsPanel:View {
             try LocalModelFile.validateSettingsSelection(url)
             let next = try ModelSettingsDocument(url:settingsURL)
             let values = try next.overrides(for:url.path)
+            savedName = ModelBindings.match(path:url.path,values:values,library:presets)?.name ?? ""
             path = url.path; overrides = values; document = next; error = ""; notice = ""; backup = nil; presetID = nil; presetName = ""
         } catch { self.error = error.localizedDescription }
     }
-    private func save() {
+    private func save(binding:ModelPreset? = nil) {
         guard let document else { return }
         do {
-            backup = try document.save(overrides,for:path)
+            if binding != nil && UserDefaults.standard.data(forKey:presetKey) != presetSnapshot {
+                throw ServerFailure(message:"Presets changed in another window. Reload before saving.")
+            }
+            backup = try document.save(binding?.values ?? overrides,for:path)
+            ModelBindings.assign(binding?.id,path:path)
+            savedName = binding?.name ?? ""
             self.document = try ModelSettingsDocument(url:settingsURL)
             error = ""; notice = "Saved. Existing values for other models and advanced settings were preserved."
         } catch { self.error = error.localizedDescription }

@@ -123,6 +123,8 @@ import AppKit
     @Published var lastUpdated:Date?
     @Published var history = ThroughputHistory()
     @Published var prefillHistory = PrefillHistory()
+    @Published var recentLoad:[LoadSample] = []
+    @Published var controllerClients:[ClientActivity] = []
     @Published var temperatureHistory = TemperatureHistory()
     @Published var logText = ""
     @Published var logError = ""
@@ -333,7 +335,7 @@ import AppKit
             defaults.removeObject(forKey:"selectedProfile")
         }
         if connectedEndpoint != updated.endpoint { disconnectController() }
-        generation += 1; connection = updated; history.reset(); prefillHistory.reset(); usage.resetSampling(); rescanAvailable = true
+        generation += 1; connection = updated; recentLoad = []; controllerClients = []; history.reset(); prefillHistory.reset(); usage.resetSampling(); rescanAvailable = true
         defaults.set(endpoint,forKey:"serverEndpoint")
         defaults.set(binary,forKey:"serverBinary")
         defaults.set(arguments,forKey:"serverArguments")
@@ -398,12 +400,19 @@ import AppKit
             let snapshot = nextMetrics?["gauges"] as? [String:Any] ?? [:]
             prefillHistory.record(time:Date(),tokens:ServingStats.number(snapshot["prefill_tokens_live"]))
             history.record(time:Date(),tokens:ServingStats.number(snapshot["generation_tokens_live"]),memoryBytes:(nextProps["memory"] as? [String:Any])?["active_bytes"] as? Double)
+            let now = Date()
+            recentLoad.removeAll { now.timeIntervalSince($0.time) > 900 }
+            recentLoad.append(LoadSample(time:now, system:system, rate:history.currentRate))
+            if recentLoad.count > 1000 { recentLoad.removeFirst(recentLoad.count-1000) }
+            controllerClients = []
             if !controllerToken.isEmpty {
                 let token = controllerToken
                 do {
                     let snapshot = try await Connection(endpoint:client.endpoint,apiKey:token).fetch("control/status")
                     guard version == generation && token == controllerToken && !busy else { return }
                     controllerState = try DesktopControllerState(snapshot); controllerError = ""
+                    let desktop = snapshot["desktop"] as? [String:Any]
+                    controllerClients = (desktop?["requests"] as? [[String:Any]] ?? []).prefix(12).compactMap(ClientActivity.init)
                     if let controllerState {
                         for id in controllerState.models.keys.sorted() where !models.contains(where:{$0.id == id}) {
                             models.append(ModelEntry(id:id,loaded:false,state:"available",architecture:"",quantization:""))
@@ -444,11 +453,28 @@ import AppKit
               path != "models/rescan" || rescanAvailable else { return false }
         return (try? ModelActionPlan.make(path,model:model,controller:controllerState)) != nil
     }
+    private func tuningKey(_ id:String?) -> String? {
+        guard let id, let path = controllerState?.models[id] else { return nil }
+        return "controllerTuning:"+connectedEndpoint+"|"+path
+    }
+    func savedTuning(_ id:String?) -> ControllerTuning? {
+        guard let key = tuningKey(id), let data = defaults.data(forKey:key),
+              let value = try? JSONDecoder().decode(ControllerTuning.self,from:data), value.valid else { return nil }
+        return value
+    }
+    func rememberTuning(_ enabled:Bool) {
+        guard let state = controllerState, let key = tuningKey(state.currentModel) else { return }
+        if enabled {
+            guard let value = state.tuning, let data = try? JSONEncoder().encode(value) else { return }
+            defaults.set(data,forKey:key)
+        } else { defaults.removeObject(forKey:key) }
+        objectWillChange.send()
+    }
     func modelAction(_ path:String, model:String? = nil) {
         guard !busy && !tool.exclusiveServerUse else { return }
         if (controllerRemembered || !controllerToken.isEmpty) && controllerState == nil { error = "Reconnect the desktop controller before changing models, or disconnect it to use the standard Sushi API."; return }
         let plan:ModelActionPlan
-        do { plan = try ModelActionPlan.make(path,model:model,controller:controllerState) }
+        do { plan = try ModelActionPlan.make(path,model:model,controller:controllerState,tuning:savedTuning(model)) }
         catch { self.error = error.localizedDescription; return }
         generation += 1; busy = true; error = ""; notice = ""
         operation = path == "load-model" ? "Loading model…" : path == "unload-model" ? "Unloading model…" : "Scanning models…"
@@ -556,7 +582,7 @@ import AppKit
         testingConnection = true; diagnosticText = "Checking connection…"
         let client = connection
         Task {
-            var lines = ["Sushi Control 0.1", "Server: \(client.endpoint)"]
+            var lines = ["Sushi Control \(ReleaseChecker.version)", "Server: \(client.endpoint)"]
             for path in ["health","v1/models","props","metrics.json"] {
                 let start = Date()
                 do {

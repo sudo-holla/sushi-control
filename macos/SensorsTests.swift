@@ -6,6 +6,10 @@ import Foundation
         return withUnsafeBytes(of:&bits) { Array($0) }
     }
     static func main() {
+        precondition(SystemSnapshot.pressureName(1) == "Normal")
+        precondition(SystemSnapshot.pressureName(2) == "Warning")
+        precondition(SystemSnapshot.pressureName(4) == "Critical")
+        precondition(SystemSnapshot.pressureName(0) == nil)
         let keys = SOCSensorKeys.self
         precondition(keys.byteCount == 80)
         precondition(keys.fourCC("Tg00") == 0x5467_3030 && keys.code(keys.fourCC("Tg00")) == "Tg00")

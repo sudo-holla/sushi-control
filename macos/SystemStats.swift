@@ -8,6 +8,12 @@ struct SystemSnapshot {
     var wiredBytes:Double?
     var compressedBytes:Double?
     var freeBytes:Double?
+    var availableEstimate:Double?
+    var swapUsed:Double?
+    var pressure:String?
+    static func pressureName(_ level:Int32) -> String? {
+        switch level { case 1:return "Normal"; case 2:return "Warning"; case 4:return "Critical"; default:return nil }
+    }
     var gpuName:String?
     var gpuCoreCount:Int?
     var gpuUsagePercent:Double?
@@ -50,6 +56,16 @@ struct SystemSnapshot {
     }
     static func capture() -> SystemSnapshot {
         var result = SystemSnapshot()
+        var level:Int32 = 0
+        var length = MemoryLayout<Int32>.size
+        if sysctlbyname("kern.memorystatus_vm_pressure_level",&level,&length,nil,0) == 0 {
+            result.pressure = pressureName(level)
+        }
+        var swap = xsw_usage()
+        length = MemoryLayout<xsw_usage>.size
+        if sysctlbyname("vm.swapusage",&swap,&length,nil,0) == 0 {
+            result.swapUsed = Double(swap.xsu_used)
+        }
         let gpu = IOServiceGetMatchingService(kIOMainPortDefault,IOServiceMatching("AGXAccelerator"))
         if gpu != 0 {
             defer { IOObjectRelease(gpu) }
@@ -77,6 +93,7 @@ struct SystemSnapshot {
         if memoryStatus == KERN_SUCCESS && pageSize > 0 {
             let bytes = memoryBytes(memory,pageSize:pageSize)
             result.wiredBytes = bytes.wired; result.compressedBytes = bytes.compressed; result.freeBytes = bytes.free
+            result.availableEstimate = min(result.physicalBytes,bytes.free + Double(memory.inactive_count)*pageSize)
         }
         var cpu = host_cpu_load_info_data_t()
         var cpuCount = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.size / MemoryLayout<integer_t>.size)

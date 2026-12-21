@@ -4,6 +4,18 @@ Sushi Control is a native macOS companion for [Sushi](https://github.com/beamiva
 
 Sushi and model weights are installed separately. The app works with a standard Sushi server without a separate controller or modified engine.
 
+## Install v0.2.0
+
+Download the [Apple Silicon app and checksums](https://github.com/sudo-holla/sushi-control/releases/tag/v0.2.0). Put the ZIP and `SHA256SUMS` in the same folder, then run this command there.
+
+```sh
+grep 'Sushi-Control-0.2.0-macos-arm64.zip$' SHA256SUMS | shasum -a 256 -c -
+```
+
+Quit the existing app before replacing it. Extract the ZIP and move Sushi Control to Applications. The app is ad-hoc signed and has no Apple notarization. macOS may block a downloaded build. You can also [build from source](#build-and-connect).
+
+Open **About Sushi Control → Check for Updates** to check for a newer stable release. Daily checks are optional and run only while the app is open. A new version appears in the menu and dashboard with a link to GitHub. Installation is manual.
+
 ## Screenshots
 
 These views use an example model and simulated performance data.
@@ -38,9 +50,18 @@ BUILD_DIR="${TMPDIR:-/tmp}/sushi-control-build" ./macos/build.sh
 
 In **Server**, enter your running server's local HTTP root and choose **Save & Connect**. The app initially suggests `http://127.0.0.1:12345`; use the actual port configured for your server. Only loopback roots are accepted, with no path such as `/v1`. Supply an API key if your server requires one. Keys stay in memory unless you explicitly save a profile with **Remember API key in Keychain** enabled. Stock Sushi trusts loopback unless launched with `--api-key-strict`.
 
-To create local app and source ZIPs, run `python3 package.py`; the files and checksums are written to `dist/`. The default app build is ad-hoc signed and is not notarized. This repository does not currently provide a prebuilt GitHub release.
+To create local app and source ZIPs, run `python3 package.py`; the files and checksums are written to `dist/`. The default app build is ad-hoc signed and is not notarized.
 
 For setup and feature details, see [Controls](#controls), [Security and privacy](#security-and-privacy), [Compatibility checks](#compatibility-checks), and [Contributing](CONTRIBUTING.md). Report vulnerabilities using the private process in [SECURITY.md](SECURITY.md).
+
+## Reading the dashboard
+
+![Example cache counters, MTP acceptance and memory and thermal history](docs/screenshots/performance.jpg)
+
+- **Memory and thermals** shows macOS pressure, swap use and approximate headroom (free plus inactive pages). Some inactive pages take work to reclaim. This figure is not a guaranteed GPU allocation. Select a time on the 15-minute chart to compare GPU (solid) and CPU (dashed) temperatures with output speed, pressure and swap. The history stays in memory.
+- **Generation and cache** separates RAM and SSD hits, evictions, evicted bytes and current occupancy. MTP acceptance is accepted draft tokens divided by all drafted tokens. Accepted tokens per round help explain speculative decoding efficiency. Neither is a speedup measurement. These values use server totals and stay independent of the dashboard statistics reset.
+- **Activity** shows remaining context and an estimate of tokens before compaction. Set the reserve to match your client. The estimate subtracts the reserve from remaining tokens. A client may compact earlier. This control never edits the client.
+- **Request sources** appear when the server provides a known client name or a compatible controller supplies recent requests. Labels are unverified. The app does not infer an identity from prompt content. Older servers can omit fields, in which case numbers may be unavailable.
 
 ## Controls
 
@@ -84,6 +105,8 @@ Inference and controller requests accept loopback HTTP roots only, refuse redire
 
 Connection keys are kept in memory or explicitly saved to this device's unlocked Keychain. Arguments entered in advanced server settings are configuration, not Keychain secrets: inline credentials in those arguments also appear in the launch configuration. Application-created task logs and history use private file permissions; review logs and exports before sharing them. The app is not sandboxed because it manages selected executables, launch agents and model files; it does not request administrator privileges. Developer ID signing and notarization remain separate distribution steps.
 
+Update checks use the public GitHub latest-release API with an ephemeral session. The app sends no model names, conversation text, controller tokens or configuration to GitHub. GitHub receives normal connection information including the source IP. Automatic checks default to off.
+
 Publisher browsing is an explicit feature that sends the entered search terms to Hugging Face and fetches public model metadata. The selected Sushi executable performs model downloads and runtime updates when requested; these operations can contact external services. That executable runs under your user account and normally inherits the app's environment, so use a trusted binary and avoid placing secrets in launch arguments or environment variables unnecessarily. Opening project links uses your browser.
 
 The app stores preferences and connection profiles locally. Benchmark, task and optional usage history live under `~/Library/Application Support/Sushi Control/`; task logs can contain output from the selected executable. Exports and diagnostics can contain local endpoints, model names or filesystem paths even when the configured API key is redacted. Review them before sharing. This repository contains no inference model, user history or app settings. For private vulnerability reports, see [SECURITY.md](SECURITY.md).
@@ -118,9 +141,15 @@ Activity offers optional local usage recording. It collects server-wide counter 
 
 Recording defaults to off and saves no prompts, responses or credentials. Disabling recording preserves existing history. Saved usage is sampled activity, not a complete server audit log; process restarts without an observable counter decrease cannot be identified by stock Sushi telemetry. Files live in `~/Library/Application Support/Sushi Control/usage.json`. An unreadable archive is preserved rather than overwritten.
 
+### Controller profiles and activity
+
+In **Server → Connection**, choose **Remember for This Model** to save the current context, memory limit and both cache budgets. The profile belongs to one controller endpoint and model path. When switching back via the model library, Sushi Control selects the model, restores the saved limits, then loads it. Choose **Forget Profile** to stop restoring it. This feature requires a controller that accepts the `settings` action and reports `context`, `memory_gb`, `cache_ram_gb` and `cache_disk_gb` in `desktop.settings`. If restoration fails, the model remains selected and loading stops.
+
+A controller may report `desktop.requests` in its authenticated status response. Each entry contains a short `client` label, `active` boolean and `elapsed_seconds`. Only the first 12 entries are displayed. Unknown labels appear as **Unknown**. Standard Sushi does not require this extension.
+
 ## Tuning presets
 
-Model Settings can save up to 20 named tuning presets on this Mac. A preset contains only the editor’s model overrides, such as context, KV width and MTP choices. Choosing one copies it into the current form for review; Save Settings remains the explicit action that writes the selected model’s settings file. Saving a preset with an existing name updates it. Remove and Undo manage the local collection without deleting model files or changing a running server.
+Model Settings can save up to 20 named tuning presets on this Mac. A preset contains only the editor’s model overrides, such as context, KV width and MTP choices. Choosing one copies it into the form for review. **Set as Model Default** writes the selected preset as a snapshot for this model path. **Save Settings** writes the form values instead. Changes to a preset never silently overwrite saved settings. Saving a preset with an existing name updates it. Remove and Undo manage the local collection without deleting model files or changing a running server.
 
 Presets are kept in app preferences, separately from runtime settings. Invalid archives are preserved, and changes in another editor window require reloading before saving. Model support and launch-flag precedence still apply after a preset is selected.
 

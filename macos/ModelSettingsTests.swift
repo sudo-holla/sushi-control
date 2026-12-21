@@ -12,6 +12,15 @@ import Foundation
         precondition(presets.presets.count == 1 && presets.presets[0].id == presetID)
         let restoredPresets = try ModelPresetLibrary(data:presets.encoded())
         precondition(restoredPresets.presets[0].values.context == "131072")
+        let suite = "org.sushi.bindings."+UUID().uuidString
+        let isolated = UserDefaults(suiteName:suite)!
+        defer { isolated.removePersistentDomain(forName:suite) }
+        ModelBindings.assign(presetID,path:"/models/a",defaults:isolated)
+        precondition(ModelBindings.match(path:"/models/a",values:tuning,library:presets,defaults:isolated)?.id == presetID)
+        precondition(ModelBindings.match(path:"/models/b",values:tuning,library:presets,defaults:isolated) == nil)
+        precondition(ModelBindings.match(path:"/models/a",values:ModelOverrides(),library:presets,defaults:isolated) == nil)
+        ModelBindings.assign(nil,path:"/models/a",defaults:isolated)
+        precondition(ModelBindings.match(path:"/models/a",values:tuning,library:presets,defaults:isolated) == nil)
         for invalidName in ["",String(repeating:"x",count:81),"line\nbreak"] {
             do { try presets.save(name:invalidName,values:tuning); fatalError("Accepted invalid preset name") } catch {}
         }

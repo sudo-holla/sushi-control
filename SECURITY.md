@@ -10,4 +10,4 @@ Sushi Control is a macOS companion for Sushi. Report vulnerabilities in the Sush
 
 ## Supported code
 
-The current `main` branch is the focus for fixes. There are no published releases or maintenance guarantees yet; check the repository for current release and support information.
+The current `main` branch is the focus for fixes. Release archives include SHA-256 checksums. The v0.2.0 Apple Silicon build is ad-hoc signed and has no Apple notarization. Checksums detect archive changes but do not authenticate the publisher.

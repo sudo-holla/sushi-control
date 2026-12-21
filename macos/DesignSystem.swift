@@ -183,6 +183,7 @@ struct StatusDashboard:View {
     var body:some View {
             VStack(alignment:.leading,spacing:16) {
                 ServerHero(store:store)
+                ReleaseNotice()
                 if !store.online {
                     if store.usesExistingAgent {
                         Feedback(text:store.serviceRunning ? "Waiting for the selected launch agent to accept connections." : "The selected launch agent is stopped. Use Start to reconnect.")
@@ -203,6 +204,7 @@ struct StatusDashboard:View {
                         }
                     } else {
                     HStack(spacing:12) { MetricCard(title:"Output",value:store.outputRate,detail:"Server-wide generation",icon:"waveform.path"); MetricCard(title:"Prefill",value:store.prefillRate,detail:"Uncached prompt work",icon:"text.alignleft"); MetricCard(title:"GPU allocation",value:store.memory,detail:"In use by Sushi",icon:"memorychip"); MetricCard(title:"GPU temperature",value:store.gpuTempText,detail:"Hottest GPU sensor · CPU "+store.cpuTempText,icon:"thermometer.medium") }
+                    EnginePanel(store:store)
                     PerformancePanel(store:store)
                     ServingStatsPanel(store:store)
                     PrefixCachePanel(props:store.props)
@@ -212,6 +214,7 @@ struct StatusDashboard:View {
                     }
                     if store.metrics.isEmpty && !store.backendSleeping && !store.metricsTemporarilyUnavailable { Feedback(text:"For live request counts and cache statistics, launch Sushi with --metrics.") }
                 }
+                LoadHistoryPanel(store:store)
                 SystemStatusPanel(system:store.system)
                 HStack { Button("Copy API URL",systemImage:"doc.on.doc") { store.copyEndpoint() }; Spacer(); if let updated = store.lastUpdated { Text("Updated \(updated.formatted(date:.omitted,time:.standard))").font(.caption).foregroundStyle(.secondary) } }
             }
