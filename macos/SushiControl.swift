@@ -244,7 +244,7 @@ struct ControlCenter:View {
     var body:some View {
         NavigationSplitView(columnVisibility:sidebarVisibility) {
             VStack(spacing:0) {
-                HStack(spacing:10) { VStack(alignment:.leading) { Text("Sushi Control").font(.headline); Text("Version 0.1").font(.caption2).foregroundStyle(.secondary) }; Spacer() }.padding(18)
+                HStack(spacing:10) { VStack(alignment:.leading) { Text("Sushi Control").font(.headline); Text("Version \(ReleaseChecker.version)").font(.caption2).foregroundStyle(.secondary) }; Spacer() }.padding(18)
                 List(selection:$store.page) {
                     Section("Workspace") { ForEach([Page.status,.activity,.models,.downloads]) { item in Label(item.rawValue,systemImage:item.icon).padding(.vertical,1).listItemTint(.monochrome).tag(item) } }
                     Section("Tools") { ForEach([Page.integrations,.benchmarks,.conversion]) { item in Label(item.rawValue,systemImage:item.icon).padding(.vertical,1).listItemTint(.monochrome).tag(item) } }

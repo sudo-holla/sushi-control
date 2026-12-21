@@ -269,8 +269,9 @@ import AppKit
         let configured = defaults.object(forKey:"serverEndpoint") != nil || !profiles.isEmpty || !binary.isEmpty || usesExistingAgent
         setupPresented = !defaults.bool(forKey:"setupCompleted") && !configured
         if automaticallyRefresh {
-        scheduleRefresh()
-        Task { await refresh() }
+            systemMonitor.beginTemperatureDiscovery()
+            scheduleRefresh()
+            Task { await refresh() }
         }
     }
     private func scheduleRefresh() {
